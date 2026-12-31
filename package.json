@@ -1,26 +1,23 @@
 {
-  "name": "gallerianoir",
+  "name": "galleria-noir",
   "version": "1.0.0",
-  "description": "> An elegant dark gallery with infinity scroll",
-  "main": "index.js",
+  "description": "An elegant dark gallery with infinite scroll",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aymansoliman-dev/CodeAlpha_GalleriaNoir.git"
+    "url": "git+https://github.com/aymansoliman-dev/GalleriaNoir.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/aymansoliman-dev/CodeAlpha_GalleriaNoir/issues"
+    "url": "https://github.com/aymansoliman-dev/GalleriaNoir/issues"
   },
-  "homepage": "https://github.com/aymansoliman-dev/CodeAlpha_GalleriaNoir#readme",
+  "homepage": "https://github.com/aymansoliman-dev/GalleriaNoir#readme",
+  "license": "ISC",
   "devDependencies": {
     "vite": "^7.3.1"
   },

@@ -1,14 +1,15 @@
 import gsap from "gsap";
 import { CustomEase } from "gsap/CustomEase";
-import { ScrollToPlugin } from "gsap/ScrollToPlugin";
 
-// Register the plugins
-gsap.registerPlugin(CustomEase, ScrollToPlugin);
+gsap.registerPlugin(CustomEase);
+CustomEase.create("hop", "0.9, 0, 0.1, 1");
 
 const CONFIG = {
-  accessKey: `${import.meta.env.VITE_UNSPLASH_ACCESS_KEY}`,
-  apiUrl: 'https://api.unsplash.com/search/photos',
-  perPage: 20
+  accessKey: (import.meta.env.VITE_UNSPLASH_ACCESS_KEY || "").trim(),
+  apiUrl: "https://api.unsplash.com/search/photos",
+  perPage: 20,
+  defaultQuery: "minimalism",
+  maxQueryLength: 80,
 };
 
 const SETTINGS = {
@@ -20,141 +21,82 @@ const SETTINGS = {
   expandedScale: 0.4,
   dragEase: 0.075,
   momentumFactor: 200,
-  bufferZone: 3,
-  borderRadius: 0,
-  vignetteStrength: 0.7,
-  vignetteSize: 200,
-  overlayOpacity: 0.9,
   overlayEaseDuration: 0.8,
   zoomDuration: 0.6,
   mouseMoveThreshold: 5,
   updateDistanceThreshold: 100,
-  updateTimeThreshold: 120
+  updateTimeThreshold: 120,
+  menuTransitionDuration: 300,
+  loadingScreenMaxWait: 3000,
 };
 
-let query = "Home Noir";
-let imageData = [];
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const OVERLAY_DURATION = REDUCED_MOTION ? 0.01 : SETTINGS.overlayEaseDuration;
+const ZOOM_DURATION = REDUCED_MOTION ? 0.01 : SETTINGS.zoomDuration;
+const MENU_TRANSITION_MS = REDUCED_MOTION ? 0 : SETTINGS.menuTransitionDuration;
 
-const inappropriateKeywords = [
-  'nude', 'naked', 'fuck', 'sex', 'porn', 'xxx', 'adult', 'erotic', 'nsfw',
-  'ass', 'dick', 'pussy', 'tits', 'boobs', 'porn star', 'sexual', 'intimate',
-  'seductive', 'provocative', 'sensual', 'sexy', 'orgasm', 'masturbation',
-  'prostitution', 'brothel', 'escort', 'lgbtq', 'lgbt', 'gay', 'lesbian',
-  'bisexual', 'transgender', 'queer', 'homosexual', 'trans', 'pride', 'bitch',
-  'rainbow flag', 'violence', 'violent', 'blood', 'gore', 'death', 'kill',
-  'murder', 'weapon', 'gun', 'knife', 'war', 'fight', 'brutal', 'torture',
-  'assault', 'attack', 'bomb', 'explosion', 'shooting', 'stabbing',
-  'massacre', 'slaughter', 'execution', 'homicide', 'genocide', 'rifle',
-  'pistol', 'shotgun', 'ammunition', 'bullet', 'grenade', 'sword',
-  'machete', 'axe', 'hammer', 'club', 'bat', 'terrorism', 'terrorist',
-  'extremist', 'radical', 'jihadist', 'isis', 'al-qaeda', 'taliban',
-  'militia', 'insurgent', 'suicide bomber', 'car bomb', 'ied',
-  'roadside bomb', 'hostage', 'kidnapping', 'hijack', 'ransom', 'hate',
-  'racist', 'discrimination', 'offensive', 'slur', 'nazi', 'fascist',
-  'supremacist', 'kkk', 'antisemitic', 'islamophobic', 'xenophobic',
-  'bigot', 'prejudice', 'drug', 'cocaine', 'marijuana', 'weed', 'smoking',
-  'alcohol', 'beer', 'drunk', 'intoxicated', 'heroin', 'meth', 'crack',
-  'opium', 'fentanyl', 'overdose', 'addiction', 'gambling', 'casino',
-  'poker', 'betting', 'blackjack', 'roulette', 'slot machine', 'lottery',
-  'suicide', 'self-harm', 'depression', 'mental illness', 'cutting',
-  'self-injury', 'hanging'
-];
+// Guard for clearly explicit search terms. Unsplash's own "high" content filter
+// does the real filtering on every request below.
+const BLOCKED_TERMS = new Set([
+  "porn", "pornography", "porno", "xxx", "nsfw", "nude", "nudes", "naked",
+  "sex", "sexy", "erotic", "hentai", "masturbation", "orgasm", "blowjob",
+  "dick", "cock", "pussy", "tits", "boobs", "whore", "slut", "rape", "pedo",
+  "pedophile", "incest", "fuck", "fucking", "shit", "bitch", "cunt", "milf",
+  "onlyfans",
+]);
 
 function isAppropriateQuery(searchQuery) {
-  if (!searchQuery || typeof searchQuery !== 'string') {
-    return false;
-  }
-
-  const cleanQuery = searchQuery.toLowerCase().replace(/[^a-z0-9\\s]/gi, ' ');
-  const words = cleanQuery.split(/\\s+/).filter(word => word.length > 0);
-
-  for (const word of words) {
-    if (inappropriateKeywords.includes(word)) {
-      return false;
-    }
-
-    for (const inappropriate of inappropriateKeywords) {
-      if (word.includes(inappropriate) && inappropriate.length > 3) {
-        return false;
-      }
-    }
-  }
-
-  return true;
+  if (typeof searchQuery !== "string") return false;
+  const words = searchQuery.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return words.length > 0 && !words.some((word) => BLOCKED_TERMS.has(word));
 }
 
-function showInappropriateContentWarning(blockedQuery) {
-  const warningMessage = `Sorry, the search term "${blockedQuery}" contains inappropriate content and cannot be used. Please try a different search term.`;
-
-  const modalHTML = `
-    <div class="content-warning-modal">
-      <div class="modal-content">
-        <h3>Content Filter</h3>
-        <p>${warningMessage}</p>
-        <button class="close-modal-btn">OK</button>
-      </div>
-    </div>
-  `;
-  
-  document.body.insertAdjacentHTML('beforeend', modalHTML);
-  const modal = document.body.lastElementChild;
-
-  const closeBtn = modal.querySelector('.close-modal-btn');
-  const closeModal = () => {
-    modal.remove();
-    searchInput.focus();
-  };
-
-  closeBtn.addEventListener('click', closeModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) closeModal();
-  });
-
-  const handleOutsideClick = (e) => {
-    if (!modal.contains(e.target)) {
-      closeModal();
-      document.removeEventListener('click', handleOutsideClick);
-    }
-  };
-
-  setTimeout(() => {
-    document.addEventListener('click', handleOutsideClick);
-  }, 100);
-}
-
-const searchInput = document.querySelector('input');
-const searchIcon = document.querySelector('.search-icon');
-const categoriesElement = document.getElementById('categories');
-const menuIcon = document.getElementById('menu-icon');
-
+const searchForm = document.getElementById("search-form");
+const searchInput = document.getElementById("search-input");
+const categoriesElement = document.getElementById("categories");
+const menuIcon = document.getElementById("menu-icon");
+const logoButton = document.getElementById("logo");
 const container = document.querySelector(".container");
 const canvas = document.getElementById("canvas");
 const overlay = document.getElementById("overlay");
+const statusElement = document.getElementById("status");
+const statusMessage = document.getElementById("status-message");
+const retryButton = document.getElementById("status-retry");
+const copyrightElement = document.getElementById("copyright");
 
-gsap.registerPlugin(CustomEase, ScrollToPlugin);
-CustomEase.create("hop", "0.9, 0, 0.1, 1");
+const resetSessionItem = "galleria-noir-query";
 
-let itemSizes = [
+const itemSizes = [
   { width: SETTINGS.baseWidth, height: SETTINGS.smallHeight },
-  { width: SETTINGS.baseWidth, height: SETTINGS.largeHeight }
+  { width: SETTINGS.baseWidth, height: SETTINGS.largeHeight },
 ];
-let columns = 4;
+const columns = 4;
 
-let cellWidth = SETTINGS.baseWidth + SETTINGS.itemGap;
-let cellHeight = Math.max(SETTINGS.smallHeight, SETTINGS.largeHeight) + SETTINGS.itemGap;
+const cellWidth = SETTINGS.baseWidth + SETTINGS.itemGap;
+const cellHeight = Math.max(SETTINGS.smallHeight, SETTINGS.largeHeight) + SETTINGS.itemGap;
+
+const storedQuery = readStoredQuery();
+let query = storedQuery || CONFIG.defaultQuery;
+let imageData = [];
 
 let isDragging = false;
-let startX, startY;
-let targetX = 0, targetY = 0;
-let currentX = 0, currentY = 0;
-let dragVelocityX = 0, dragVelocityY = 0;
+let startX = 0;
+let startY = 0;
+let targetX = 0;
+let targetY = 0;
+let currentX = 0;
+let currentY = 0;
+let dragVelocityX = 0;
+let dragVelocityY = 0;
 let lastDragTime = 0;
 let mouseHasMoved = false;
-let visibleItems = new Set();
 let lastUpdateTime = 0;
-let lastX = 0, lastY = 0;
+let lastX = 0;
+let lastY = 0;
+const visibleItems = new Set();
 
 let isExpanded = false;
+let isClosingExpanded = false;
 let activeItem = null;
 let activeItemId = null;
 let canDrag = true;
@@ -162,12 +104,26 @@ let originalPosition = null;
 let expandedItem = null;
 let overlayAnimation = null;
 
-function updateHoverScale() {
-  document.documentElement.style.setProperty("--hover-scale", SETTINGS.hoverScale);
-  document.querySelectorAll(".item").forEach((item) => {
-    const img = item.querySelector("img");
-    if (img) img.style.transition = "transform 0.3s ease";
-  });
+let isMenuOpen = false;
+let loadToken = 0;
+
+function readStoredQuery() {
+  try {
+    const stored = window.sessionStorage.getItem(resetSessionItem);
+    if (!stored) return null;
+    const cleaned = stored.replace(/\s+/g, " ").trim().slice(0, CONFIG.maxQueryLength);
+    return cleaned && isAppropriateQuery(cleaned) ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeQuery(value) {
+  try {
+    window.sessionStorage.setItem(resetSessionItem, value);
+  } catch {
+    // Storage can be unavailable in privacy modes; the app still works for this visit.
+  }
 }
 
 function getItemSize(row, col) {
@@ -187,40 +143,57 @@ function createNewGridItem(col, row, itemNum) {
   if (!imageData.length) return null;
 
   const imageObject = imageData[itemNum % imageData.length];
+  const imageUrl = imageObject?.urls?.regular;
+  if (!imageUrl) return null;
+
   const itemSize = getItemSize(row, col);
   const position = getItemPosition(col, row);
-  const userName = imageObject.user.name?.split(',')[0] || `Image ${itemNum + 1}`;
+  const userName = imageObject.user?.name?.split(",")[0]?.trim() || `Image ${itemNum + 1}`;
   const imageNumber = `#${(itemNum + 1).toString().padStart(5, "0")}`;
-  const altText = imageObject["alt_description"] || `Image ${itemNum + 1}`;
-  
-  const itemHTML = `
-    <div class="item"
-         id="${getItemId(col, row)}"
-         style="width: ${itemSize.width}px; height: ${itemSize.height}px; left: ${position.x}px; top: ${position.y}px;"
-         data-col="${col}"
-         data-row="${row}"
-         data-width="${itemSize.width}"
-         data-height="${itemSize.height}">
-      <div class="item-image-container">
-        <img src="${imageObject.urls["regular"]}"
-             alt="${altText}"
-             fetchpriority="high"
-             loading="lazy"
-        >
-      </div>
-      <div class="item-caption">
-        <div class="item-name">${userName}</div>
-        <div class="item-number">${imageNumber}</div>
-      </div>
-    </div>
-  `;
-  
-  const tempDiv = document.createElement('div');
-  tempDiv.innerHTML = itemHTML.trim();
-  const item = tempDiv.firstChild;
+  const altText = imageObject.alt_description || `Photo by ${userName}`;
 
-  item.addEventListener("click", () => {
-    if (mouseHasMoved || isDragging) return;
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "item";
+  item.id = getItemId(col, row);
+  item.style.width = `${itemSize.width}px`;
+  item.style.height = `${itemSize.height}px`;
+  item.style.left = `${position.x}px`;
+  item.style.top = `${position.y}px`;
+  item.dataset.col = String(col);
+  item.dataset.row = String(row);
+  item.dataset.width = String(itemSize.width);
+  item.dataset.height = String(itemSize.height);
+  item.setAttribute("aria-label", `${altText} - ${userName}, ${imageNumber}`);
+
+  const imageContainer = document.createElement("div");
+  imageContainer.className = "item-image-container";
+
+  const img = document.createElement("img");
+  img.src = imageUrl;
+  img.alt = altText;
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.draggable = false;
+  imageContainer.appendChild(img);
+
+  const caption = document.createElement("div");
+  caption.className = "item-caption";
+
+  const name = document.createElement("div");
+  name.className = "item-name";
+  name.textContent = userName;
+
+  const number = document.createElement("div");
+  number.className = "item-number";
+  number.textContent = imageNumber;
+
+  caption.append(name, number);
+  item.append(imageContainer, caption);
+
+  item.addEventListener("click", (event) => {
+    // Keyboard activation reports detail === 0, so it always opens the photo.
+    if (isDragging || (event.detail !== 0 && mouseHasMoved)) return;
     handleItemClick(item, itemNum);
   });
 
@@ -269,66 +242,79 @@ function updateVisibleItems() {
 }
 
 function animateOverlayIn() {
-  if (overlayAnimation) overlayAnimation.kill();
+  overlayAnimation?.kill();
   overlayAnimation = gsap.to(overlay, {
-    opacity: SETTINGS.overlayOpacity,
-    duration: SETTINGS.overlayEaseDuration,
+    opacity: 0.9,
+    duration: OVERLAY_DURATION,
     ease: "power2.inOut",
-    overwrite: true
+    overwrite: true,
   });
 }
 
 function animateOverlayOut() {
-  if (overlayAnimation) overlayAnimation.kill();
+  overlayAnimation?.kill();
   overlayAnimation = gsap.to(overlay, {
     opacity: 0,
-    duration: SETTINGS.overlayEaseDuration,
-    ease: "power2.inOut"
+    duration: OVERLAY_DURATION,
+    ease: "power2.inOut",
   });
 }
 
 function handleItemClick(item, itemIndex) {
   if (isExpanded) {
-    if (expandedItem) closeExpandedItem();
+    closeExpandedItem();
   } else {
     expandItem(item, itemIndex);
   }
 }
 
 function expandItem(item) {
+  if (isExpanded || isClosingExpanded) return;
+
   isExpanded = true;
   activeItem = item;
   activeItemId = item.id;
   canDrag = false;
   container.style.cursor = "auto";
 
-  const imgSrc = item.querySelector("img").src;
-  const imgAltAttribute = item.querySelector("img").alt;
-  const itemWidth = parseInt(item.dataset.width);
-  const itemHeight = parseInt(item.dataset.height);
-
+  const itemImg = item.querySelector("img");
+  const itemWidth = Number(item.dataset.width);
+  const itemHeight = Number(item.dataset.height);
   const rect = item.getBoundingClientRect();
-  originalPosition = { id: item.id, rect, imgSrc, width: itemWidth, height: itemHeight };
+
+  originalPosition = {
+    id: item.id,
+    rect,
+    width: itemWidth,
+    height: itemHeight,
+  };
 
   overlay.classList.add("active");
   animateOverlayIn();
 
-  const expandedHTML = `
-    <div class="expanded-item"
-         style="width: ${itemWidth}px; height: ${itemHeight}px;">
-      <img src="${imgSrc}" alt="${imgAltAttribute}" loading="lazy">
-    </div>
-  `;
-  
-  document.body.insertAdjacentHTML('beforeend', expandedHTML);
-  expandedItem = document.body.lastElementChild;
-  expandedItem.addEventListener("click", closeExpandedItem);
+  const expanded = document.createElement("button");
+  expanded.type = "button";
+  expanded.className = "expanded-item";
+  expanded.style.width = `${itemWidth}px`;
+  expanded.style.height = `${itemHeight}px`;
+  expanded.setAttribute("aria-label", `Close full-size preview of ${itemImg?.alt || "photo"}`);
+
+  const expandedImg = document.createElement("img");
+  expandedImg.src = itemImg?.src || "";
+  expandedImg.alt = itemImg?.alt || "";
+  expandedImg.decoding = "async";
+  expanded.appendChild(expandedImg);
+  expanded.addEventListener("click", closeExpandedItem);
+
+  document.body.appendChild(expanded);
+  expandedItem = expanded;
+  expanded.focus({ preventScroll: true });
 
   gsap.set(activeItem, { opacity: 0 });
 
   document.querySelectorAll(".item").forEach((el) => {
     if (el !== activeItem) {
-      gsap.to(el, { opacity: 0, duration: SETTINGS.overlayEaseDuration, ease: "power2.inOut" });
+      gsap.to(el, { opacity: 0, duration: OVERLAY_DURATION, ease: "power2.inOut" });
     }
   });
 
@@ -354,24 +340,42 @@ function expandItem(item) {
     targetWidth = targetHeight / aspectRatio;
   }
 
-  gsap.fromTo(expandedItem, {
-    width: itemWidth, height: itemHeight,
-    x: rect.left + itemWidth / 2 - window.innerWidth / 2,
-    y: rect.top + itemHeight / 2 - window.innerHeight / 2
-  }, {
-    width: targetWidth, height: targetHeight, x: 0, y: 0,
-    duration: SETTINGS.zoomDuration, ease: "hop"
-  });
+  gsap.fromTo(
+    expandedItem,
+    {
+      width: itemWidth,
+      height: itemHeight,
+      x: rect.left + itemWidth / 2 - viewportWidth / 2,
+      y: rect.top + itemHeight / 2 - viewportHeight / 2,
+    },
+    {
+      width: targetWidth,
+      height: targetHeight,
+      x: 0,
+      y: 0,
+      duration: ZOOM_DURATION,
+      ease: "hop",
+    }
+  );
 }
 
 function closeExpandedItem() {
-  if (!expandedItem || !originalPosition) return;
+  if (!expandedItem || !originalPosition || isClosingExpanded) return;
+  isClosingExpanded = true;
+
+  const closingItemId = activeItemId;
+  const restoreFocus = expandedItem.contains(document.activeElement);
 
   animateOverlayOut();
 
   document.querySelectorAll(".item").forEach((el) => {
     if (el.id !== activeItemId) {
-      gsap.to(el, { opacity: 1, duration: SETTINGS.overlayEaseDuration, delay: 0.3, ease: "power2.inOut" });
+      gsap.to(el, {
+        opacity: 1,
+        duration: OVERLAY_DURATION,
+        delay: REDUCED_MOTION ? 0 : 0.3,
+        ease: "power2.inOut",
+      });
     }
   });
 
@@ -380,32 +384,39 @@ function closeExpandedItem() {
   const originalHeight = originalPosition.height;
 
   gsap.to(expandedItem, {
-    width: originalWidth, height: originalHeight,
+    width: originalWidth,
+    height: originalHeight,
     x: originalRect.left + originalWidth / 2 - window.innerWidth / 2,
     y: originalRect.top + originalHeight / 2 - window.innerHeight / 2,
-    duration: SETTINGS.zoomDuration, ease: "hop",
+    duration: ZOOM_DURATION,
+    ease: "hop",
     onComplete: () => {
       if (activeItem) {
         gsap.set(activeItem, { opacity: 1 });
       }
 
-      setTimeout(() => {
-        if (expandedItem && expandedItem.parentNode) {
-          document.body.removeChild(expandedItem);
-        }
+      window.setTimeout(
+        () => {
+          expandedItem?.remove();
+          expandedItem = null;
+          isExpanded = false;
+          isClosingExpanded = false;
+          activeItem = null;
+          originalPosition = null;
+          activeItemId = null;
+          canDrag = true;
+          container.style.cursor = "grab";
+          dragVelocityX = 0;
+          dragVelocityY = 0;
+          overlay.classList.remove("active");
 
-        expandedItem = null;
-        isExpanded = false;
-        activeItem = null;
-        originalPosition = null;
-        activeItemId = null;
-        canDrag = true;
-        container.style.cursor = "grab";
-        dragVelocityX = 0;
-        dragVelocityY = 0;
-        overlay.classList.remove("active");
-      }, 100);
-    }
+          if (restoreFocus) {
+            document.getElementById(closingItemId)?.focus({ preventScroll: true });
+          }
+        },
+        REDUCED_MOTION ? 0 : 100
+      );
+    },
   });
 }
 
@@ -417,9 +428,12 @@ function animate() {
     canvas.style.transform = `translate(${currentX}px, ${currentY}px)`;
 
     const now = Date.now();
-    const distMoved = Math.sqrt(Math.pow(currentX - lastX, 2) + Math.pow(currentY - lastY, 2));
+    const distMoved = Math.hypot(currentX - lastX, currentY - lastY);
 
-    if (distMoved > SETTINGS.updateDistanceThreshold || now - lastUpdateTime > SETTINGS.updateTimeThreshold) {
+    if (
+      distMoved > SETTINGS.updateDistanceThreshold ||
+      now - lastUpdateTime > SETTINGS.updateTimeThreshold
+    ) {
       updateVisibleItems();
       lastX = currentX;
       lastY = currentY;
@@ -429,61 +443,113 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
-container.addEventListener("mousedown", (e) => {
-  if (!canDrag) return;
+function startDrag(clientX, clientY) {
   isDragging = true;
   mouseHasMoved = false;
-  startX = e.clientX;
-  startY = e.clientY;
-  container.style.cursor = "grabbing";
-});
+  dragVelocityX = 0;
+  dragVelocityY = 0;
+  lastDragTime = Date.now();
+  startX = clientX;
+  startY = clientY;
+}
 
-window.addEventListener("mouseup", () => {
+function applyDragDelta(clientX, clientY) {
+  const dx = clientX - startX;
+  const dy = clientY - startY;
+
+  if (
+    Math.abs(dx) > SETTINGS.mouseMoveThreshold ||
+    Math.abs(dy) > SETTINGS.mouseMoveThreshold
+  ) {
+    mouseHasMoved = true;
+  }
+
+  const now = Date.now();
+  const dt = Math.max(10, now - lastDragTime);
+  lastDragTime = now;
+
+  dragVelocityX = dx / dt;
+  dragVelocityY = dy / dt;
+
+  targetX += dx;
+  targetY += dy;
+
+  startX = clientX;
+  startY = clientY;
+}
+
+function endDrag() {
   if (!isDragging) return;
   isDragging = false;
 
   if (canDrag) {
     container.style.cursor = "grab";
     if (Math.abs(dragVelocityX) > 0.1 || Math.abs(dragVelocityY) > 0.1) {
-      const momentumFactor = SETTINGS.momentumFactor;
-      targetX += dragVelocityX * momentumFactor;
-      targetY += dragVelocityY * momentumFactor;
+      targetX += dragVelocityX * SETTINGS.momentumFactor;
+      targetY += dragVelocityY * SETTINGS.momentumFactor;
     }
   }
+}
+
+container.addEventListener("mousedown", (event) => {
+  if (!canDrag || event.button !== 0) return;
+  startDrag(event.clientX, event.clientY);
+  container.style.cursor = "grabbing";
 });
 
-container.addEventListener("touchstart", (e) => {
-  if (!canDrag) return;
-  isDragging = true;
-  mouseHasMoved = false;
-  startX = e.touches[0].clientX;
-  startY = e.touches[0].clientY;
-});
+window.addEventListener("mouseup", endDrag);
 
-window.addEventListener("touchend", () => {
-  isDragging = false;
-});
+container.addEventListener(
+  "touchstart",
+  (event) => {
+    if (!canDrag || !event.touches[0]) return;
+    startDrag(event.touches[0].clientX, event.touches[0].clientY);
+  },
+  { passive: true }
+);
 
-window.addEventListener("wheel", (e) => {
-  if (!canDrag) return;
-  e.preventDefault();
+window.addEventListener("touchend", endDrag);
+window.addEventListener("touchcancel", endDrag);
 
-  const scrollMultiplier = 2;
-  targetX -= e.deltaX * scrollMultiplier;
-  targetY -= e.deltaY * scrollMultiplier;
-}, { passive: false });
+window.addEventListener(
+  "mousemove",
+  (event) => {
+    if (!isDragging || !canDrag) return;
+    applyDragDelta(event.clientX, event.clientY);
+  },
+  { passive: true }
+);
 
-window.addEventListener("scroll", (e) => {
-  if (!canDrag) return;
-  e.preventDefault();
-}, { passive: false });
+window.addEventListener(
+  "touchmove",
+  (event) => {
+    if (!isDragging || !canDrag || !event.touches[0]) return;
+    if (event.cancelable) event.preventDefault();
+    applyDragDelta(event.touches[0].clientX, event.touches[0].clientY);
+  },
+  { passive: false }
+);
+
+window.addEventListener(
+  "wheel",
+  (event) => {
+    // Let pinch-zoom gestures through to the browser.
+    if (!canDrag || event.ctrlKey) return;
+    event.preventDefault();
+
+    const scrollMultiplier = 2;
+    targetX -= event.deltaX * scrollMultiplier;
+    targetY -= event.deltaY * scrollMultiplier;
+  },
+  { passive: false }
+);
 
 overlay.addEventListener("click", () => {
   if (isExpanded) closeExpandedItem();
 });
 
 window.addEventListener("resize", () => {
-  if (isExpanded && expandedItem) {
+  if (isExpanded && expandedItem && originalPosition) {
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
 
@@ -510,289 +576,372 @@ window.addEventListener("resize", () => {
     }
 
     gsap.to(expandedItem, {
-      width: targetWidth, height: targetHeight,
-      duration: 0.3, ease: "power2.out"
+      width: targetWidth,
+      height: targetHeight,
+      duration: REDUCED_MOTION ? 0.01 : 0.3,
+      ease: "power2.out",
     });
   } else {
     updateVisibleItems();
   }
 });
 
-function hideCategories() {
-  categoriesElement.classList.add('hidden');
-  categoriesElement.style.display = 'none';
-  menuIcon.setAttribute('aria-expanded', 'false');
+function openMenu() {
+  if (isExpanded || menuIcon.disabled) return;
+  isMenuOpen = true;
+  categoriesElement.hidden = false;
+  categoriesElement.removeAttribute("inert");
+  menuIcon.setAttribute("aria-expanded", "true");
+  // Force a style flush so the fade-in transition starts from the hidden state.
+  void categoriesElement.offsetWidth;
+  categoriesElement.classList.remove("hidden");
+  searchInput.focus({ preventScroll: true });
 }
 
-function fadeCategoriesOut() {
-  categoriesElement.classList.add('hidden');
-  menuIcon.setAttribute('aria-expanded', 'false');
-  setTimeout(() => {
-    if (categoriesElement.classList.contains('hidden')) {
-      categoriesElement.style.display = 'none';
-    }
-  }, 500);
+function closeMenu({ restoreFocus = false } = {}) {
+  if (!isMenuOpen) return;
+  isMenuOpen = false;
+  categoriesElement.classList.add("hidden");
+  categoriesElement.setAttribute("inert", "");
+  menuIcon.setAttribute("aria-expanded", "false");
+  if (restoreFocus) menuIcon.focus({ preventScroll: true });
+
+  window.setTimeout(() => {
+    if (!isMenuOpen) categoriesElement.hidden = true;
+  }, MENU_TRANSITION_MS);
 }
 
-function showCategories() {
-  categoriesElement.style.display = 'block';
-  categoriesElement.removeAttribute('inert');
-  menuIcon.setAttribute('aria-expanded', 'true');
-  requestAnimationFrame(() => {
-    categoriesElement.classList.remove('hidden');
+function syncActiveCategory() {
+  document.querySelectorAll("button.category").forEach((button) => {
+    button.classList.toggle("active", button.dataset.keyword === query);
   });
-  searchInput.focus();
 }
 
-function performSearch() {
-  const newQuery = searchInput.value.trim();
-  if (newQuery === '') return;
+function runQuery(nextQuery, { activeCategory = null } = {}) {
+  const cleaned = nextQuery.replace(/\s+/g, " ").trim().slice(0, CONFIG.maxQueryLength);
+  if (!cleaned || !isAppropriateQuery(cleaned)) return false;
 
-  if (!isAppropriateQuery(newQuery)) {
-    showInappropriateContentWarning(newQuery);
-    searchInput.value = '';
+  query = cleaned;
+  document.querySelectorAll("button.category.active").forEach((el) => el.classList.remove("active"));
+  if (activeCategory) activeCategory.classList.add("active");
+
+  storeQuery(query);
+  closeMenu();
+  loadImages();
+  return true;
+}
+
+menuIcon.addEventListener("click", () => {
+  if (menuIcon.disabled) return;
+  if (isMenuOpen) closeMenu({ restoreFocus: true });
+  else openMenu();
+});
+
+document.addEventListener("click", (event) => {
+  if (!isMenuOpen) return;
+  if (categoriesElement.contains(event.target) || menuIcon.contains(event.target)) return;
+  closeMenu();
+});
+
+logoButton.addEventListener("click", () => {
+  searchInput.value = "";
+  runQuery(CONFIG.defaultQuery);
+});
+
+searchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const value = searchInput.value.trim();
+  if (!value) {
+    searchInput.focus();
     return;
   }
 
-  query = newQuery;
-  document.querySelector('.active.category')?.classList.remove('active');
-  hideCategories();
-  window.sessionStorage.setItem('query', query);
-  loadImages().catch(err => console.error('Error loading images:', err));
-  searchInput.value = '';
-}
-
-const handleMouseMove = (e) => {
-  if (!isDragging || !canDrag) return;
-  const dx = e.clientX - startX;
-  const dy = e.clientY - startY;
-
-  if (Math.abs(dx) > SETTINGS.mouseMoveThreshold || Math.abs(dy) > SETTINGS.mouseMoveThreshold) {
-    mouseHasMoved = true;
-  }
-
-  const now = Date.now();
-  const dt = Math.max(10, now - lastDragTime);
-  lastDragTime = now;
-
-  dragVelocityX = dx / dt;
-  dragVelocityY = dy / dt;
-
-  targetX += dx;
-  targetY += dy;
-
-  startX = e.clientX;
-  startY = e.clientY;
-};
-
-const handleTouchMove = (e) => {
-  if (!isDragging || !canDrag) return;
-  const dx = e.touches[0].clientX - startX;
-  const dy = e.touches[0].clientY - startY;
-
-  if (Math.abs(dx) > SETTINGS.mouseMoveThreshold || Math.abs(dy) > SETTINGS.mouseMoveThreshold) {
-    mouseHasMoved = true;
-  }
-
-  targetX += dx;
-  targetY += dy;
-
-  startX = e.touches[0].clientX;
-  startY = e.touches[0].clientY;
-};
-
-window.addEventListener('click', e => {
-  const target = e.target;
-
-  if (target.classList.contains('category')) {
-    searchInput.value = '';
-
-    if (target.dataset.keyword === query) {
-      if (categoriesElement.classList.contains('hidden')) {
-        categoriesElement.style.display = 'block';
-        categoriesElement.classList.remove('hidden');
-      } else {
-        hideCategories();
-      }
-      return;
-    }
-
-    const newCategoryQuery = target.dataset.keyword;
-
-    if (!isAppropriateQuery(newCategoryQuery)) {
-      showInappropriateContentWarning(newCategoryQuery);
-      return;
-    }
-
-    query = newCategoryQuery;
-    document.querySelector('.active.category')?.classList.remove('active');
-    target.classList.add('active');
-    hideCategories();
-    window.sessionStorage.setItem('query', query);
-    categoriesElement.setAttribute('inert', '');
-    loadImages().catch(err => console.error('Error loading images:', err));
+  if (!isAppropriateQuery(value)) {
+    showContentWarning(value);
+    searchInput.value = "";
     return;
   }
 
-  if (target === categoriesElement || target === document.querySelector('header') || target === document.querySelector('footer')) {
-    fadeCategoriesOut();
+  searchInput.value = "";
+  runQuery(value);
+});
+
+categoriesElement.addEventListener("click", (event) => {
+  const button = event.target.closest("button.category");
+  if (!button) return;
+
+  const keyword = button.dataset.keyword || "";
+  if (!keyword) return;
+
+  if (button.classList.contains("active") && keyword === query) {
+    closeMenu({ restoreFocus: true });
+    return;
   }
-});
 
-menuIcon.addEventListener('click', () => {
-  if (isExpanded) return;
-
-  if (categoriesElement.classList.contains('hidden')) {
-    showCategories();
-  } else {
-    categoriesElement.classList.add('hidden');
-    menuIcon.setAttribute('aria-expanded', 'false');
-    setTimeout(() => {
-      if (categoriesElement.classList.contains('hidden')) {
-        categoriesElement.style.display = 'none';
-        searchInput.value = '';
-      }
-    }, 500);
+  if (!isAppropriateQuery(keyword)) {
+    showContentWarning(keyword);
+    return;
   }
+
+  searchInput.value = "";
+  runQuery(keyword, { activeCategory: button });
 });
 
-searchIcon.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  performSearch();
-});
+function showContentWarning(blockedQuery) {
+  const existingModal = document.querySelector(".content-warning-modal");
+  if (existingModal) {
+    existingModal.querySelector("button")?.focus();
+    return;
+  }
 
-window.addEventListener('keydown', e => {
-  if (e.key === 'Enter') {
-    if (searchInput.value.trim() !== '' && document.activeElement === searchInput) {
-      performSearch();
+  const returnFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : searchInput;
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "content-warning-modal";
+
+  const dialog = document.createElement("div");
+  dialog.className = "modal-content";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", "content-warning-title");
+  dialog.setAttribute("aria-describedby", "content-warning-text");
+
+  const title = document.createElement("h3");
+  title.id = "content-warning-title";
+  title.textContent = "Content Filter";
+
+  const text = document.createElement("p");
+  text.id = "content-warning-text";
+  text.textContent = `Sorry, the search term "${blockedQuery}" contains inappropriate content and cannot be used. Please try a different search term.`;
+
+  const okButton = document.createElement("button");
+  okButton.type = "button";
+  okButton.className = "ghost-button";
+  okButton.textContent = "OK";
+
+  dialog.append(title, text, okButton);
+  backdrop.appendChild(dialog);
+
+  const closeModal = () => {
+    document.removeEventListener("keydown", handleKeyDown, true);
+    backdrop.remove();
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  };
+
+  function handleKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModal();
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+
+    const focusable = dialog.querySelectorAll("button, [href], input, select, textarea");
+    if (!focusable.length) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
     }
   }
-  if (e.key === ' ' || e.key === 'Enter') {
-    if (document.activeElement) document.activeElement.click();
+
+  okButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeModal();
+  });
+  backdrop.addEventListener("click", (event) => {
+    if (event.target !== backdrop) return;
+    // Keep the dismiss click from reaching the document-level outside-click handler.
+    event.stopPropagation();
+    closeModal();
+  });
+
+  document.addEventListener("keydown", handleKeyDown, true);
+  document.body.appendChild(backdrop);
+  okButton.focus({ preventScroll: true });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.key !== "Escape") return;
+  if (isExpanded) {
+    closeExpandedItem();
+    return;
   }
+  if (isMenuOpen) closeMenu({ restoreFocus: true });
 });
 
-window.addEventListener("mousemove", handleMouseMove);
-window.addEventListener("touchmove", handleTouchMove);
+retryButton.addEventListener("click", () => {
+  loadImages();
+});
+
+function delay(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
 
 function createLoadingScreen() {
-  const loadingHTML = `
-    <div id="loading-screen" style="
-      margin-top: 75px;
-      position: fixed;
-      inset: 0;
-      backdrop-filter: blur(12rem);
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      gap: 0.5rem;
-      mix-blend-mode: exclusion;
-      opacity: 1;
-      transition: opacity 0.3s ease-in-out;
-      cursor: progress;
-    ">
-      <div class="loader">
-        <div class="cell d-0"></div>
-        <div class="cell d-1"></div>
-        <div class="cell d-2"></div>
-        <div class="cell d-1"></div>
-        <div class="cell d-2"></div>
-        <div class="cell d-2"></div>
-        <div class="cell d-3"></div>
-        <div class="cell d-3"></div>
-        <div class="cell d-4"></div>
-      </div>
-      <p id="query-text" style="
-        font-size: clamp(1.4rem, 3vw, 1.8rem);
-        text-align: center;
-        color: white;
-        margin: 1rem 0 0 0;
-        text-transform: uppercase;
-        font-family: inherit;
-      ">${query}</p>
-    </div>
-  `;
-  
-  document.body.insertAdjacentHTML('beforeend', loadingHTML);
-  return document.getElementById('loading-screen');
+  const existing = document.getElementById("loading-screen");
+  if (existing) {
+    const label = existing.querySelector("#query-text");
+    if (label) label.textContent = query;
+    existing.classList.remove("is-hidden");
+    return existing;
+  }
+
+  const screen = document.createElement("div");
+  screen.id = "loading-screen";
+  screen.setAttribute("role", "status");
+  screen.setAttribute("aria-live", "polite");
+
+  const loader = document.createElement("div");
+  loader.className = "loader";
+  loader.setAttribute("aria-hidden", "true");
+  for (const delayClass of ["d-0", "d-1", "d-2", "d-1", "d-2", "d-2", "d-3", "d-3", "d-4"]) {
+    const cell = document.createElement("div");
+    cell.className = `cell ${delayClass}`;
+    loader.appendChild(cell);
+  }
+
+  const label = document.createElement("p");
+  label.id = "query-text";
+  label.textContent = query;
+
+  screen.append(loader, label);
+  document.body.appendChild(screen);
+  return screen;
 }
 
-async function removeLoadingScreen() {
-  await new Promise(resolve => setTimeout(resolve, 100));
-
-  const loadingScreen = document.getElementById('loading-screen');
+async function removeLoadingScreen(token) {
+  const loadingScreen = document.getElementById("loading-screen");
   if (!loadingScreen) return;
 
-  const imagePromises = Array.from(document.images).map(img =>
-    img.complete && img.naturalHeight !== 0
-      ? Promise.resolve()
-      : new Promise(resolve => {
-          img.addEventListener('load', resolve, { once: true });
-          img.addEventListener('error', resolve, { once: true });
-        })
+  // Only wait for images that are actually on screen; everything else loads lazily.
+  const visibleImages = Array.from(document.images).filter((img) => {
+    const rect = img.getBoundingClientRect();
+    return (
+      rect.bottom > 0 &&
+      rect.right > 0 &&
+      rect.top < window.innerHeight &&
+      rect.left < window.innerWidth
+    );
+  });
+
+  const imagesReady = Promise.all(
+    visibleImages.map((img) =>
+      typeof img.decode === "function" ? img.decode().catch(() => {}) : Promise.resolve()
+    )
   );
 
-  await Promise.all(imagePromises);
-  loadingScreen.style.opacity = '0';
-  setTimeout(() => {
-    if (loadingScreen && loadingScreen.parentNode) {
-      loadingScreen.parentNode.removeChild(loadingScreen);
-    }
-  }, 500);
+  await Promise.race([imagesReady, delay(SETTINGS.loadingScreenMaxWait)]);
+  if (token !== loadToken) return;
+
+  loadingScreen.classList.add("is-hidden");
+  await delay(400);
+  if (token !== loadToken) return;
+
+  loadingScreen.remove();
+}
+
+function showStatus(message, { retry = false } = {}) {
+  statusMessage.textContent = message;
+  retryButton.hidden = !retry;
+  statusElement.hidden = false;
+}
+
+function hideStatus() {
+  statusMessage.textContent = "";
+  retryButton.hidden = true;
+  statusElement.hidden = true;
+}
+
+function resetGrid() {
+  canvas.replaceChildren();
+  visibleItems.clear();
+
+  currentX = 0;
+  currentY = 0;
+  targetX = 0;
+  targetY = 0;
+  lastX = 0;
+  lastY = 0;
+  canvas.style.transform = "translate(0px, 0px)";
+}
+
+function describeLoadError(error) {
+  if (error?.message === "missing-access-key") {
+    return "Photo search isn't configured. Add VITE_UNSPLASH_ACCESS_KEY to your environment and reload.";
+  }
+  if (error?.message?.startsWith("unsplash-http-")) {
+    const status = error.message.replace("unsplash-http-", "");
+    return `The photo service returned an error (${status}). Please try again.`;
+  }
+  return "Couldn't load photos. Check your connection and try again.";
 }
 
 async function loadImages() {
+  const token = ++loadToken;
+  menuIcon.disabled = true;
+  closeMenu();
+  hideStatus();
+  const loadingScreen = createLoadingScreen();
+  loadingScreen.classList.remove("is-hidden");
+
   try {
-    menuIcon.disabled = true;
-
-    const loadingScreen = createLoadingScreen();
-
-    const res = await fetch(
-      `${CONFIG.apiUrl}?query=${encodeURIComponent(query)}&per_page=${CONFIG.perPage}`,
-      {
-        headers: {
-          'Authorization': `Client-ID ${CONFIG.accessKey}`
-        }
-      }
-    );
-    const data = await res.json();
-
-    canvas.innerHTML = '';
-    visibleItems.clear();
-
-    currentX = 0;
-    currentY = 0;
-    targetX = 0;
-    targetY = 0;
-    canvas.style.transform = 'translate(0px, 0px)';
-
-    imageData = data.results || [];
-
-    initializeStyles();
-    updateVisibleItems();
-
-    await removeLoadingScreen();
-  } catch (err) {
-    console.error("Error loading images:", err);
-    const loadingScreen = document.getElementById('loading-screen');
-    if (loadingScreen) {
-      loadingScreen.style.opacity = '0';
-      setTimeout(() => {
-        if (loadingScreen && loadingScreen.parentNode) {
-          loadingScreen.parentNode.removeChild(loadingScreen);
-        }
-      }, 300);
+    if (!CONFIG.accessKey) {
+      throw Object.assign(new Error("missing-access-key"), { retryable: false });
     }
-  } finally {
-    menuIcon.disabled = false;
-  }
-}
 
-function initializeStyles() {
-  updateHoverScale();
+    const params = new URLSearchParams({
+      query,
+      per_page: String(CONFIG.perPage),
+      content_filter: "high",
+    });
+
+    const res = await fetch(`${CONFIG.apiUrl}?${params.toString()}`, {
+      headers: {
+        Authorization: `Client-ID ${CONFIG.accessKey}`,
+      },
+    });
+
+    if (!res.ok) {
+      throw Object.assign(new Error(`unsplash-http-${res.status}`), {
+        retryable: res.status !== 401 && res.status !== 403,
+      });
+    }
+
+    const data = await res.json();
+    if (token !== loadToken) return;
+
+    imageData = Array.isArray(data?.results) ? data.results : [];
+    resetGrid();
+
+    if (imageData.length === 0) {
+      showStatus(`No photos found for "${query}". Try another search.`);
+    } else {
+      updateVisibleItems();
+    }
+
+    await removeLoadingScreen(token);
+  } catch (error) {
+    if (token !== loadToken) return;
+
+    console.error("[Galleria Noir] Failed to load photos:", error);
+    imageData = [];
+    resetGrid();
+    showStatus(describeLoadError(error), { retry: error?.retryable !== false });
+    await removeLoadingScreen(token);
+  } finally {
+    if (token === loadToken) menuIcon.disabled = false;
+  }
 }
 
 function initializeCanvasSystem() {
@@ -800,17 +949,8 @@ function initializeCanvasSystem() {
   container.style.cursor = "grab";
 }
 
-query = window.sessionStorage.getItem('query') || query;
-window.sessionStorage.setItem('query', query);
-if (query.trim() === 'Galleria Noir') query = 'Galleria Noir';
-document.querySelector(`.category[data-keyword="${query}"]`)?.classList.add('active');
-
-loadImages().catch(err => console.error('Error loading images:', err));
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initializeCanvasSystem);
-} else {
-  initializeCanvasSystem();
-}
-
-document.querySelector('footer #copyright').textContent += new Date().getFullYear();
+copyrightElement.textContent = `Galleria Noir © ${new Date().getFullYear()}`;
+storeQuery(query);
+syncActiveCategory();
+initializeCanvasSystem();
+loadImages();
