@@ -1,5 +1,5 @@
-# Quest Quiz Application - .gitignore
-# ==========================================
+# Galleria Noir - .gitignore
+# ===========================
 
 # IDE and Editor files
 .vscode/
@@ -17,7 +17,7 @@
 ehthumbs.db
 Thumbs.db
 
-# Node.js dependencies (if added later)
+# Node.js dependencies
 node_modules/
 npm-debug.log*
 yarn-debug.log*
@@ -26,7 +26,7 @@ yarn-error.log*
 # Build outputs
 dist/
 build/
-*.min.js
+.next/
 
 # Environment variables
 .env
@@ -38,9 +38,6 @@ build/
 # Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
 lerna-debug.log*
 
 # Runtime data
@@ -49,11 +46,9 @@ pids
 *.seed
 *.pid.lock
 
-# Coverage directory used by tools like istanbul
+# Coverage
 coverage/
 *.lcov
-
-# nyc test coverage
 .nyc_output
 
 # Temporary folders

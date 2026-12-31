@@ -1,6 +1,6 @@
 # Galleria Noir
 
-> An elegant dark gallery with infinity scroll
+> An elegant dark gallery with infinite scroll
 
 A beautiful photo gallery with a dark theme that creates the illusion of infinite scrolling. Drag around to explore endless photos that loop seamlessly in all directions.
 
@@ -10,11 +10,11 @@ A beautiful photo gallery with a dark theme that creates the illusion of infinit
 ## ✨ What makes it special
 
 - **Infinite scrolling** - Navigate endlessly in any direction
-- **Dark theme** - Elegant black design with smooth animations  
-- **Drag navigation** - Click and drag to move around
-- **Image categories** - Browse nature, travel, fashion, music, and movies
+- **Dark theme** - Elegant black design with smooth animations
+- **Drag navigation** - Drag with mouse or touch, with momentum
+- **Image categories** - Browse nature, food, travel, and fashion
 - **Search** - Find specific photos by keyword
-- **Full screen preview** - Click any image to see it large
+- **Full screen preview** - Click or press Enter on any photo to see it large
 
 ## 🚀 How to run it
 
@@ -24,24 +24,42 @@ A beautiful photo gallery with a dark theme that creates the illusion of infinit
    - Create a new application
    - Copy your **Access Key** (not the Secret Key)
 
-2. **Replace the API key** in `index.js` (line 2):
-   ```javascript
-   const accessKey = 'your-unsplash-access-key-here';
+2. **Add the key to your environment.** Copy `.env.example` to `.env` and fill it in:
+   ```bash
+   VITE_UNSPLASH_ACCESS_KEY=your-unsplash-access-key-here
    ```
 
-3. **Open `index.html`** in your browser
+3. **Install dependencies and start the dev server:**
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-That's it! No installation needed.
+4. **Build for production** (output goes to `dist/`):
+   ```bash
+   npm run build
+   ```
+
+If the key is missing, the gallery shows a clear message instead of failing silently.
 
 > **Note**: The Unsplash API provides high-quality, free photos from talented photographers around the world. The free tier includes 50 requests per hour, which is perfect for development and personal use.
 
 ## 🎮 How to use
 
-- **Navigate**: Click and drag anywhere to move around
-- **Categories**: Click the menu (≡) to browse different photo types
-- **Search**: Type any keyword to find specific images
-- **Preview**: Click any photo to see it full size
-- **Home**: Click the logo to go back to the main view
+- **Navigate**: Drag anywhere to move around, or use the mouse wheel / trackpad
+- **Categories**: Open the menu and pick nature, food, travel, or fashion
+- **Search**: Type a keyword and press Enter, or click the search icon
+- **Preview**: Click a photo (or focus it and press Enter) to see it full size; click it again or press Escape to close
+- **Home**: Click the logo to return to the featured view
+- **Keyboard**: Escape closes the preview, the menu, and the content-filter dialog
+
+## 🛡️ Content safety
+
+Searches are sent to Unsplash with `content_filter=high`, and a small client-side guard blocks clearly explicit terms before a request is made. Anything shown on screen is built with DOM APIs (`textContent`) so search terms and API data are never interpreted as HTML.
+
+## 🔒 Security headers
+
+`vercel.json` adds baseline response headers (nosniff, referrer policy, HSTS, permissions policy, and a Content-Security-Policy limited to self, Google Fonts, and Unsplash).
 
 ## 🛠️ Built with
 
@@ -49,13 +67,13 @@ That's it! No installation needed.
 - CSS Grid
 - GSAP animations
 - Unsplash API
+- Vite
 
 ---
-
 
 ## 👨‍💻 Author
 
 **Ayman Soliman**
-- Portfolio: [aymansoliman-dev.github.io](https://bento.me/ayman-soliman)
+- Portfolio: [bento.me/ayman-soliman](https://bento.me/ayman-soliman)
 - GitHub: [@aymansoliman-dev](https://github.com/aymansoliman-dev)
 - Frontend Mentor: [@aymansoliman-dev](https://www.frontendmentor.io/profile/aymansoliman-dev)
