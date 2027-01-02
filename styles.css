@@ -469,6 +469,24 @@ footer {
   line-height: 1.6;
 }
 
+.status.is-notice {
+  top: auto;
+  bottom: 4.75rem;
+  transform: translateX(-50%);
+  width: min(34rem, 88vw);
+  padding: 1rem 1.25rem;
+  border-width: 1px;
+  z-index: 3;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.status.is-notice .retry-btn {
+  margin-top: 0.9rem;
+  padding: 8px 20px;
+  font-size: 0.85rem;
+}
+
 .ghost-button {
   background: rgba(255, 255, 255, 0.1);
   border: 2px solid rgba(255, 255, 255, 0.3);

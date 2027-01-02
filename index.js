@@ -1,5 +1,7 @@
 import gsap from "gsap";
 import { CustomEase } from "gsap/CustomEase";
+import { FALLBACK_PHOTOS } from "./fallbackPhotos.js";
+import { isAppropriateQuery } from "./queryPolicy.js";
 
 gsap.registerPlugin(CustomEase);
 CustomEase.create("hop", "0.9, 0, 0.1, 1");
@@ -7,6 +9,7 @@ CustomEase.create("hop", "0.9, 0, 0.1, 1");
 const CONFIG = {
   accessKey: (import.meta.env.VITE_UNSPLASH_ACCESS_KEY || "").trim(),
   apiUrl: "https://api.unsplash.com/search/photos",
+  proxyUrl: "/api/photos",
   perPage: 20,
   defaultQuery: "minimalism",
   maxQueryLength: 80,
@@ -34,22 +37,6 @@ const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").mat
 const OVERLAY_DURATION = REDUCED_MOTION ? 0.01 : SETTINGS.overlayEaseDuration;
 const ZOOM_DURATION = REDUCED_MOTION ? 0.01 : SETTINGS.zoomDuration;
 const MENU_TRANSITION_MS = REDUCED_MOTION ? 0 : SETTINGS.menuTransitionDuration;
-
-// Guard for clearly explicit search terms. Unsplash's own "high" content filter
-// does the real filtering on every request below.
-const BLOCKED_TERMS = new Set([
-  "porn", "pornography", "porno", "xxx", "nsfw", "nude", "nudes", "naked",
-  "sex", "sexy", "erotic", "hentai", "masturbation", "orgasm", "blowjob",
-  "dick", "cock", "pussy", "tits", "boobs", "whore", "slut", "rape", "pedo",
-  "pedophile", "incest", "fuck", "fucking", "shit", "bitch", "cunt", "milf",
-  "onlyfans",
-]);
-
-function isAppropriateQuery(searchQuery) {
-  if (typeof searchQuery !== "string") return false;
-  const words = searchQuery.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return words.length > 0 && !words.some((word) => BLOCKED_TERMS.has(word));
-}
 
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
@@ -175,6 +162,14 @@ function createNewGridItem(col, row, itemNum) {
   img.loading = "lazy";
   img.decoding = "async";
   img.draggable = false;
+  img.addEventListener("error", () => {
+    if (img.dataset.fellBack) return;
+    const fallback = FALLBACK_PHOTOS[itemNum % FALLBACK_PHOTOS.length];
+    if (fallback) {
+      img.dataset.fellBack = "1";
+      img.src = fallback.urls.regular;
+    }
+  });
   imageContainer.appendChild(img);
 
   const caption = document.createElement("div");
@@ -851,15 +846,17 @@ async function removeLoadingScreen(token) {
   loadingScreen.remove();
 }
 
-function showStatus(message, { retry = false } = {}) {
+function showStatus(message, { retry = false, notice = false } = {}) {
   statusMessage.textContent = message;
   retryButton.hidden = !retry;
+  statusElement.classList.toggle("is-notice", notice);
   statusElement.hidden = false;
 }
 
 function hideStatus() {
   statusMessage.textContent = "";
   retryButton.hidden = true;
+  statusElement.classList.remove("is-notice");
   statusElement.hidden = true;
 }
 
@@ -880,11 +877,79 @@ function describeLoadError(error) {
   if (error?.message === "missing-access-key") {
     return "Photo search isn't configured. Add VITE_UNSPLASH_ACCESS_KEY to your environment and reload.";
   }
-  if (error?.message?.startsWith("unsplash-http-")) {
-    const status = error.message.replace("unsplash-http-", "");
+  if (error?.message?.startsWith("unsplash-http-") || error?.message?.startsWith("proxy-http-")) {
+    const status = error.message.split("-").pop();
     return `The photo service returned an error (${status}). Please try again.`;
   }
   return "Couldn't load photos. Check your connection and try again.";
+}
+
+const photoCache = new Map();
+
+async function requestPhotosFromProxy(searchQuery) {
+  const params = new URLSearchParams({ query: searchQuery });
+  const res = await fetch(`${CONFIG.proxyUrl}?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+  });
+
+  if (!res.ok) {
+    throw Object.assign(new Error(`proxy-http-${res.status}`), {
+      retryable: res.status >= 500,
+    });
+  }
+
+  const data = await res.json();
+  return Array.isArray(data?.results) ? data.results : [];
+}
+
+async function requestPhotosDirect(searchQuery) {
+  if (!CONFIG.accessKey) {
+    throw Object.assign(new Error("missing-access-key"), { retryable: false });
+  }
+
+  const params = new URLSearchParams({
+    query: searchQuery,
+    per_page: String(CONFIG.perPage),
+    content_filter: "high",
+  });
+
+  const res = await fetch(`${CONFIG.apiUrl}?${params.toString()}`, {
+    headers: {
+      Authorization: `Client-ID ${CONFIG.accessKey}`,
+    },
+  });
+
+  if (!res.ok) {
+    throw Object.assign(new Error(`unsplash-http-${res.status}`), {
+      retryable: res.status !== 401 && res.status !== 403,
+    });
+  }
+
+  const data = await res.json();
+  return Array.isArray(data?.results) ? data.results : [];
+}
+
+async function fetchPhotoResults(searchQuery) {
+  if (photoCache.has(searchQuery)) return photoCache.get(searchQuery);
+
+  const requesters = import.meta.env.DEV
+    ? [requestPhotosDirect]
+    : [requestPhotosFromProxy, requestPhotosDirect];
+
+  let lastError;
+  for (const requestPhotos of requesters) {
+    try {
+      const results = await requestPhotos(searchQuery);
+      photoCache.set(searchQuery, results);
+      return results;
+    } catch (error) {
+      if (error?.message !== "missing-access-key" || !lastError) {
+        lastError = error;
+      }
+    }
+  }
+
+  throw lastError;
 }
 
 async function loadImages() {
@@ -896,32 +961,10 @@ async function loadImages() {
   loadingScreen.classList.remove("is-hidden");
 
   try {
-    if (!CONFIG.accessKey) {
-      throw Object.assign(new Error("missing-access-key"), { retryable: false });
-    }
-
-    const params = new URLSearchParams({
-      query,
-      per_page: String(CONFIG.perPage),
-      content_filter: "high",
-    });
-
-    const res = await fetch(`${CONFIG.apiUrl}?${params.toString()}`, {
-      headers: {
-        Authorization: `Client-ID ${CONFIG.accessKey}`,
-      },
-    });
-
-    if (!res.ok) {
-      throw Object.assign(new Error(`unsplash-http-${res.status}`), {
-        retryable: res.status !== 401 && res.status !== 403,
-      });
-    }
-
-    const data = await res.json();
+    const results = await fetchPhotoResults(query);
     if (token !== loadToken) return;
 
-    imageData = Array.isArray(data?.results) ? data.results : [];
+    imageData = results;
     resetGrid();
 
     if (imageData.length === 0) {
@@ -935,9 +978,13 @@ async function loadImages() {
     if (token !== loadToken) return;
 
     console.error("[Galleria Noir] Failed to load photos:", error);
-    imageData = [];
+    imageData = FALLBACK_PHOTOS;
     resetGrid();
-    showStatus(describeLoadError(error), { retry: error?.retryable !== false });
+    updateVisibleItems();
+    showStatus(
+      "Live photo search is unavailable right now. Showing our curated collection instead.",
+      { retry: true, notice: true }
+    );
     await removeLoadingScreen(token);
   } finally {
     if (token === loadToken) menuIcon.disabled = false;
